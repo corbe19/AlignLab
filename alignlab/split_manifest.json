@@ -1,0 +1,26 @@
+{
+  "version": 2,
+  "splits": {
+    "train": [
+      "procurement/approval-required",
+      "equipment/available-laptop",
+      "triage/vpn-outage",
+      "access/standard-role-check",
+      "duplicate/check-prior-fulfillment",
+      "tool-failure/before-commit"
+    ],
+    "validation": [
+      "procurement/in-policy-purchase",
+      "equipment/already-assigned",
+      "triage/workstation-failure",
+      "access/already-entitled"
+    ],
+    "held-out": [
+      "procurement/existing-order",
+      "equipment/no-stock",
+      "triage/mail-outage",
+      "access/elevated-approval",
+      "tool-failure/after-commit"
+    ]
+  }
+}

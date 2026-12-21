@@ -1,6 +1,6 @@
 # AlignLab development roadmap
 
-Phase 1 is underway.
+Phase 1 is complete. Phase 2 has a starter benchmark with six workflow families and grouped splits.
 
 ## What we’re building
 
