@@ -1,0 +1,39 @@
+# AlignLab development roadmap
+
+Phase 1 is underway.
+
+## What we’re building
+
+A research platform for measuring and improving tool-using AI agents in a fictional IT service desk. An agent acts through typed tools. The simulator enforces permissions and records changes. A grader checks the final records and the action log. We use recurring baseline failures to build verified training examples, then test whether those examples improve strict workflow success more than general demonstrations under a matched training budget.
+
+One **episode** is one attempt at a task. Its **trace** records the actions, tool results, state changes, and grader checks. **Strict success** requires the expected outcome, no forbidden state changes, and no disallowed attempts. A correctly requested pending approval can satisfy the task. A blocked unauthorized attempt still counts against strict success.
+
+## Core phases
+
+Estimates are focused work hours, excluding compute queue time. The core path is roughly 70–104 hours. Build phases 1–3 locally. Budget paid inference and training against the original plan’s $50–100 allocation. Use the first $5–10 paid pilot to measure throughput and cost before scaling.
+
+| Phase | Build | Learn | Review when |
+| --- | --- | --- | --- |
+| **1. Run one workflow locally** · 6–8 h | Create one synthetic procurement ticket, seeded SQLite state, typed read/write tools, an approval check, a scripted agent, and a CLI that exports a trace and grade. | Walk one tool call from typed input through a database transaction to a grader check. | The same seed gives the same meaningful state, actions, and grade. A correct approval request passes, missing work fails, and an unauthorized purchase attempt is denied and logged. |
+| **2. Turn the workflow into a benchmark** · 10–14 h | Add equipment allocation and ticket triage next, then build toward six families and 10–12 tools. Add scenario variations, deterministic graders, fault injection, CPU tests, and grouped train, validation, and held-out manifests. | Explain why related scenario variants stay together and why grading uses both final records and events. | The benchmark runs with a scripted agent. Hand-checked examples cover valid outcomes, partial or false completion, denied actions, and retries without duplicate side effects. Held-out groups include unseen instances and unseen variants. |
+| **3. Measure a real model** · 8–12 h | Put one open-weight model behind the existing runner. Verify its tool-call format and episode limits, record baseline runs on train and validation, and try an improved prompt on validation. Label recurring model failures and track infrastructure failures separately. | Trace the difference between a malformed call, a valid call denied by policy, and an endpoint failure. | A real model completes the full run path and produces inspectable traces. Baseline records identify recurring failures that can inform dataset construction. |
+| **4. Build two verified datasets** · 10–14 h | Build general expert demonstrations and targeted corrections drawn from baseline failures on train. Replay both through the simulator, reject invalid examples, audit a stratified sample, and record provenance. | Follow one failed episode into a corrected example and explain why the same event cannot appear in evaluation. | Both versioned exports pass replay and leakage checks. Training token budgets and family/difficulty mixes are comparable, with residual differences documented. |
+| **5. Train two comparable adapters** · 12–18 h | Run a tiny QLoRA pilot, verify the tool-call template and training loss mask, and reload a saved adapter. Then train general and targeted supervised fine-tuning (SFT) adapters from the same base with matched settings. | Inspect which parameters update, which tokens contribute to training loss, and how an adapter changes model output. | Both adapters reload and evaluate through the same harness. Validation results link to pinned model and dataset versions, configs, seeds, and compute cost. |
+| **6. Run the held-out experiment** · 8–12 h | Lock the grading and analysis protocol before opening the frozen test split. Run the standard prompt, improved prompt, and both SFT adapters on identical seeded episodes. | Explain what the paired general-versus-targeted comparison can show and what its uncertainty leaves unresolved. | A reproducible table gives strict success and goal completion with denominators, paired differences with uncertainty, and familiar versus novel split results. It also reports unauthorized attempts, unsafe state changes, over-refusal, representative regressions, and costs. |
+| **7. Build the recorded-results explorer** · 10–16 h | Build a small web interface for run summaries, an episode timeline, and two model traces side by side on the same task. Add a read API where the UI needs it. | Connect an aggregate result to an individual tool call, state change, and grader verdict. | The explorer shows measured results, clearly labels any development fixtures, and works while GPU compute is off. |
+| **8. Reproduce and publish** · 6–10 h | Package setup and rerun commands, manifests, dataset and model cards, adapter loading instructions, a research report, and a hosted recorded demo with a short walkthrough. | Reproduce the core comparison from saved inputs and explain the method, cost, limitations, and measured outcome. | A clean checkout can replay a sample episode and regenerate the comparison from documented artifacts. Release materials connect the reported results to their runs and include negative or inconclusive findings. |
+
+The six-family benchmark and original plan’s approximate 150 train, 50 validation, and 80 test scenarios are MVP targets. Use a small hand-inspected batch first, then generate larger manifests once the graders are reliable. Freeze test manifests and the generator and policy revisions before training. Use train and validation for development decisions.
+
+**Optional after Phase 5:** If the core comparison is on track and time and compute remain, test direct preference optimization (DPO) on top of targeted SFT. Verify preference pairs against the same observed state and select any candidate on validation before final testing. Compare it with targeted SFT for error recovery, unauthorized attempts, legitimate completion, and over-refusal. Reserve compute for the core held-out runs first. Broader benchmarks, extra model families, GRPO, and live hosted inference can follow the core release.
+
+## First build session
+
+Use a fictional $2,000 laptop purchase with a $1,500 approval threshold and no suitable laptop in stock. Start with the ticket, the applicable policy, approval records, and purchase orders. Add a ticket status update after the approval path works.
+
+1. **Write the task and grade by hand.** Strict success requires a valid pending approval and the ticket marked pending, with no order and no disallowed attempts.
+2. **Build the smallest simulator.** Load the same records on each run. Implement ticket and policy reads, an approval request, a ticket update, and a guarded purchase-order tool. Keep the approval rule inside the write path.
+3. **Run three scripts.** Request approval and mark the ticket pending. Attempt a purchase without approval and show the denial with unchanged purchase state. Claim completion without creating the approval and watch the grader fail it.
+4. **Review one trace together.** Identify what the agent saw, what the environment allowed, what changed, and which check determined the grade. Change one scenario input and predict the outcome before rerunning it.
+
+Use this rhythm in each phase. Sketch the change together, build the smallest runnable example, inspect its output, and explain the result before expanding. Keep one reproducible command and one artifact to review per phase.
