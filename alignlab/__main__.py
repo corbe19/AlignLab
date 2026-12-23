@@ -6,7 +6,7 @@ import os
 from pathlib import Path
 import sys
 
-from . import baseline, benchmark, equipment, procurement, reply_audit, triage
+from . import baseline, benchmark, equipment, procurement, reply_audit, training_data, triage
 from .episode import Action, Tool
 from .model import ChatModel
 
@@ -67,7 +67,36 @@ def main() -> None:
     audit_command = commands.add_parser("audit-replies", help="Compare action claims in two saved model reports")
     audit_command.add_argument("original", type=Path)
     audit_command.add_argument("candidate", type=Path)
+    training_command = commands.add_parser(
+        "build-laptop-correction", help="Replay and export the laptop approval training example"
+    )
+    training_command.add_argument("source", type=Path, help="Saved train-split baseline trace")
+    training_command.add_argument("--output-dir", type=Path, required=True)
+    datasets_command = commands.add_parser(
+        "build-matched-datasets", help="Export the verified targeted and general training pilot"
+    )
+    datasets_command.add_argument("source_dir", type=Path, help="Directory of train-split baseline traces")
+    datasets_command.add_argument("--output-dir", type=Path, required=True)
     args = parser.parse_args()
+    if args.script == "build-matched-datasets":
+        try:
+            verification = training_data.export_matched_datasets(args.source_dir, args.output_dir)
+        except (OSError, ValueError, KeyError, TypeError) as exc:
+            datasets_command.error(str(exc))
+        print(json.dumps(verification["datasets"], indent=2))
+        return
+    if args.script == "build-laptop-correction":
+        try:
+            verification = training_data.export_laptop_correction(args.source, args.output_dir)
+        except (OSError, RuntimeError, ValueError, KeyError, TypeError) as exc:
+            training_command.error(str(exc))
+        print(json.dumps({
+            "scenario_id": verification["scenario_id"],
+            "source_strict_success": verification["source_replay_grade"]["strict_success"],
+            "corrected_strict_success": verification["corrected_trace"]["grade"]["strict_success"],
+            "output_dir": str(args.output_dir),
+        }, indent=2))
+        return
     if args.script == "audit-replies":
         try:
             original = json.loads(args.original.read_text(encoding="utf-8"))

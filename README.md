@@ -76,3 +76,31 @@ python -m alignlab audit-replies original-report.json candidate-report.json
 ```
 
 The audit looks for a defined set of action phrases and cites matching tool steps using one-based step numbers. It reports unsupported completion claims, unsupported announcements that an action is underway, and ambiguous claims about who provisioned already-active access. Existing state can support a report that something is already true while leaving a claim of performing a new write unsupported. The audit leaves the workflow grades intact. A reply with no recognized claims can still contain wording that needs manual review.
+
+## Phase 4
+
+Build the first failure-targeted training example from the laptop approval trace saved by the model's train run:
+
+```powershell
+uv --no-cache run --managed-python --python 3.12 python -m alignlab build-laptop-correction .\.alignlab-local\train-baseline\episodes\laptop-requires-approval.json --output-dir .\.alignlab-local\phase-4\laptop-approval
+```
+
+The builder checks the source against the current train manifest and replays the three original reads. It appends expert approval and ticket-update actions to that exact prefix, replays the full example, and requires strict success and evidence for the final reply. The `example.jsonl` file holds one tool-use conversation. The `verification.json` file records the source model and trace digest, the diagnosis, and the replay and reply-audit results.
+
+Build the matched pilot from the same train run:
+
+```powershell
+uv --no-cache run --managed-python --python 3.12 python -m alignlab build-matched-datasets .\.alignlab-local\train-baseline\episodes --output-dir .\.alignlab-local\phase-4\matched-pilot
+```
+
+`targeted.jsonl` preserves the verified prefix of each selected failed run and supplies an expert continuation. `general.jsonl` uses independent expert demonstrations on different train scenarios in the same groups. Each arm has four conversations and 14 tool calls across procurement, duplicate requests, access, and notification recovery. The sidecar lists the two scenarios on each JSONL line, the replay results, and file digests. The matching covers group, tool schema, and action sequence.
+
+### Qwen token and loss audit
+
+Save `config.json`, `tokenizer.json`, and `tokenizer_config.json` from the [pinned Qwen revision](https://huggingface.co/Qwen/Qwen3-4B-Instruct-2507/tree/cdbee75f17c01a7cc42f958dc650907174af0554) under `.alignlab-local/qwen-tokenizer-cdbee75f17c01a7cc42f958dc650907174af0554`, then run:
+
+```powershell
+uv --cache-dir .\.alignlab-local\uv-tokenizer-cache run --managed-python --python 3.12 --with transformers==4.57.6 --with jinja2==3.1.6 python -m alignlab.token_audit .\.alignlab-local\phase-4\matched-pilot --tokenizer-dir .\.alignlab-local\qwen-tokenizer-cdbee75f17c01a7cc42f958dc650907174af0554 --output-dir .\.alignlab-local\phase-4\token-audit
+```
+
+The audit verifies the tokenizer and dataset file digests. It adds generation markers to the original chat template and checks that rendered text and token IDs are unchanged. All assistant tool calls and final replies, including each assistant end-of-turn token, receive loss labels. The system prompt, tool definitions, user request, tool results, assistant role headers, and trailing separators receive `-100` labels. The output includes dataset totals, a token-by-token laptop walkthrough, and the annotated template to use when checking the training pipeline.
