@@ -1,6 +1,6 @@
 # AlignLab development roadmap
 
-Phase 1 is complete. Phase 2 has a starter benchmark with six workflow families and grouped splits. Phase 3 starts with a single model-driven procurement episode.
+Phases 1–3 produced the simulator, the six-family benchmark, and the initial model and prompt comparisons. Phase 4 starts with a verified correction for the laptop approval failure.
 
 ## What we’re building
 
