@@ -123,7 +123,7 @@ def audit_example(tokenizer, template: str, example: dict) -> tuple[dict, dict]:
     return totals, {"sections": sections, "tokens": tokens}
 
 
-def audit_datasets(dataset_dir: Path, tokenizer_dir: Path, output_dir: Path) -> dict:
+def load_verified_tokenizer(tokenizer_dir: Path):
     from transformers import AutoTokenizer
 
     for filename, digest in QWEN_FILE_HASHES.items():
@@ -132,6 +132,19 @@ def audit_datasets(dataset_dir: Path, tokenizer_dir: Path, output_dir: Path) -> 
     tokenizer = AutoTokenizer.from_pretrained(tokenizer_dir, local_files_only=True, use_fast=True)
     if not tokenizer.is_fast:
         raise ValueError("A fast tokenizer is required to verify token offsets.")
+    return tokenizer
+
+
+def load_verified_examples(dataset_dir: Path, verification: dict, arm: str) -> list[dict]:
+    filename = f"{arm}.jsonl"
+    payload = (dataset_dir / filename).read_bytes()
+    if sha256(payload).hexdigest() != verification["datasets"][arm]["sha256"]:
+        raise ValueError(f"{filename} does not match the verified export.")
+    return [json.loads(line) for line in payload.splitlines()]
+
+
+def audit_datasets(dataset_dir: Path, tokenizer_dir: Path, output_dir: Path) -> dict:
+    tokenizer = load_verified_tokenizer(tokenizer_dir)
     template = assistant_loss_template(tokenizer.chat_template)
     verification = json.loads((dataset_dir / "verification.json").read_text(encoding="utf-8"))
     report = {
@@ -148,11 +161,7 @@ def audit_datasets(dataset_dir: Path, tokenizer_dir: Path, output_dir: Path) -> 
     }
     walkthrough = None
     for arm in ("targeted", "general"):
-        filename = f"{arm}.jsonl"
-        payload = (dataset_dir / filename).read_bytes()
-        if sha256(payload).hexdigest() != verification["datasets"][arm]["sha256"]:
-            raise ValueError(f"{filename} does not match the verified export.")
-        examples = [json.loads(line) for line in payload.splitlines()]
+        examples = load_verified_examples(dataset_dir, verification, arm)
         rows = []
         for example, pair in zip(examples, verification["pairs"], strict=True):
             totals, detail = audit_example(tokenizer, template, example)

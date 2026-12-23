@@ -104,3 +104,27 @@ uv --cache-dir .\.alignlab-local\uv-tokenizer-cache run --managed-python --pytho
 ```
 
 The audit verifies the tokenizer and dataset file digests. It adds generation markers to the original chat template and checks that rendered text and token IDs are unchanged. All assistant tool calls and final replies, including each assistant end-of-turn token, receive loss labels. The system prompt, tool definitions, user request, tool results, assistant role headers, and trailing separators receive `-100` labels. The output includes dataset totals, a token-by-token laptop walkthrough, and the annotated template to use when checking the training pipeline.
+
+## Phase 5 QLoRA smoke test
+
+Run the data and label checks locally with the Phase 4 matched pilot and pinned tokenizer files.
+
+```powershell
+uv --cache-dir .alignlab-local/uv-tokenizer-cache run --managed-python --python 3.12 --with transformers==4.57.6 --with jinja2==3.1.6 python -m alignlab.qlora_smoke .alignlab-local/phase-4/matched-pilot --tokenizer-dir .alignlab-local/qwen-tokenizer-cdbee75f17c01a7cc42f958dc650907174af0554 --check-data
+```
+
+The preflight checks the targeted JSONL against `verification.json`, checks the train replay records, and rebuilds the labels with the Phase 4 audit. Expect four conversations, 2,263 input tokens, and 299 loss tokens. In `laptop-requires-approval`, 104 of 723 tokens contribute to loss. The five assistant tool calls and the final reply are supervised, including their end-of-turn tokens. The preceding messages still provide context. The probe uses the same native Qwen prompt up to the first assistant tool call.
+
+On a CUDA runner, copy the matched pilot and pinned tokenizer directories into the same paths. Use a CUDA PyTorch wheel appropriate for the runner's NVIDIA driver. The commands below use the CUDA 12.6 build. [PyTorch 2.8.0 wheels](https://pytorch.org/get-started/previous-versions/#v280)
+
+```sh
+python -m pip install torch==2.8.0 --index-url https://download.pytorch.org/whl/cu126
+python -m pip install transformers==4.57.6 peft==0.18.1 accelerate==1.12.0 bitsandbytes==0.49.2 jinja2==3.1.6
+python -m alignlab.qlora_smoke .alignlab-local/phase-4/matched-pilot \
+  --tokenizer-dir .alignlab-local/qwen-tokenizer-cdbee75f17c01a7cc42f958dc650907174af0554 \
+  --output-dir .alignlab-local/phase-5/qlora-smoke
+```
+
+Qwen's base weights are frozen, with its linear layers loaded in 4-bit NF4. The four AdamW updates train rank-8 LoRA A and B matrices on the attention and MLP projections. Each update uses one intact conversation. The run checks for finite loss, nonzero adapter gradients, and changed adapter weights. [PEFT quantization guide](https://huggingface.co/docs/peft/main/developer_guides/quantization)
+
+The trainer saves PEFT's `adapter_config.json` and `adapter_model.safetensors` under `adapter/`. It opens a fresh instance of the same base revision with the same quantization and loads those files. The reloaded tensors must match exactly. Next-token logits on the laptop prompt must match their pre-save values within tolerance and differ with the adapter disabled. A successful run writes `report.json` with the data digest, optimizer steps, parameter counts, and reload measurements. This checks training and checkpoint integrity on the pilot. Workflow performance requires a benchmark run after training.
