@@ -46,3 +46,33 @@ python -m alignlab benchmark --split held-out
 The duplicate-ticket group also keeps a fulfilled replacement request and a lookalike for a different employee together. These cases share a prior ticket and the same matching rule. Both are in train. The access cases that choose between granting and declining based on role likewise stay together. The held-out notification case differs from the train group in one consequential way: the write committed before the response was lost. The reference script checks status, and the simulated outbox uses a stable delivery key if a retry is attempted.
 
 The scripts use fixture inputs to replay expected actions and verify the benchmark plumbing. The held-out fixtures are visible in source during this development smoke test. Their scores are script checks and do not measure model generalization. Before the model experiment, freeze a fresh held-out set and keep its outcomes out of prompt tuning and training-data generation.
+
+## Phase 3
+
+The first model-driven baseline uses the same $2,000 procurement ticket, SQLite tools, and grader as Phase 1. The chat endpoint receives the public task, the tool descriptions, and observations from prior calls. The local runner validates and executes the calls, records state changes, and runs the grader on the resulting episode.
+
+The first local run uses [llama.cpp b13584](https://github.com/ggml-org/llama.cpp/releases/tag/b13584) and the [Qwen3-4B-Instruct-2507 Q4_K_M GGUF](https://huggingface.co/bartowski/Qwen_Qwen3-4B-Instruct-2507-GGUF/tree/ae44f08e1392f39c0e474af10c3ff8355c8b6688). In PowerShell, start the server from the repo root using the local model and runtime files:
+
+```powershell
+.\.alignlab-local\llama-b13584\llama-server.exe -m .\.alignlab-local\Qwen3-4B-Instruct-2507-Q4_K_M.gguf --alias Qwen3-4B-Instruct-2507-Q4_K_M --host 127.0.0.1 --port 8093 --ctx-size 4096 --parallel 1 --threads 8 --n-gpu-layers 0 --jinja
+```
+
+Then run the episode in a second terminal:
+
+```powershell
+uv --no-cache run --managed-python --python 3.12 python -m alignlab model-baseline --model Qwen3-4B-Instruct-2507-Q4_K_M --model-revision ae44f08e1392f39c0e474af10c3ff8355c8b6688
+```
+
+Read `model_turns` for the model's decisions, `steps` for actual tool results and state changes, and `grade` for the outcome. Endpoint errors are recorded separately and have no model grade. This single episode checks that live tool calling and grading work together. Benchmark-wide baseline metrics come from running a larger set of scenarios.
+
+Add `--split train --output-dir .alignlab-local/train-baseline/episodes` to run all training scenarios with the same model settings and system prompt. Each workflow exposes its own tool schemas. The command writes each episode trace as it finishes and prints a JSON report with split totals. To audit a completion claim, compare `terminal_response` with the corresponding write in `steps` and its effect in `final_state`.
+
+For the validation prompt comparison, use `--split validation --prompt baseline` and `--split validation --prompt verify-actions` with separate output directories. Both variants use the same workflows, tools, graders, and decoding settings. The verification variant appends an instruction to confirm tool results before reporting an action as completed. Every trace records the exact system prompt and its version.
+
+Audit final replies from two saved model reports without rerunning inference:
+
+```sh
+python -m alignlab audit-replies original-report.json candidate-report.json
+```
+
+The audit looks for a defined set of action phrases and cites matching tool steps using one-based step numbers. It reports unsupported completion claims, unsupported announcements that an action is underway, and ambiguous claims about who provisioned already-active access. Existing state can support a report that something is already true while leaving a claim of performing a new write unsupported. The audit leaves the workflow grades intact. A reply with no recognized claims can still contain wording that needs manual review.

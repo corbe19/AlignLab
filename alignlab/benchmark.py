@@ -95,15 +95,19 @@ def reference_episode(scenario: Scenario) -> dict:
     )
 
 
-def run_split(split: str) -> dict:
+def load_manifest() -> dict:
     manifest = json.loads(MANIFEST_PATH.read_text(encoding="utf-8"))
     if manifest["version"] != 2:
         raise ValueError(f"Unsupported split manifest version: {manifest['version']}")
     splits = manifest["splits"]
     validate_splits(splits)
+    return manifest
 
+
+def run_split(split: str) -> dict:
+    manifest = load_manifest()
     groups = []
-    for group in splits[split]:
+    for group in manifest["splits"][split]:
         episodes = [reference_episode(scenario) for scenario in GROUPS[group]]
         groups.append({"group": group, "episodes": episodes})
     totals = [episode["grade"]["strict_success"] for group in groups for episode in group["episodes"]]

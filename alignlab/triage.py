@@ -2,9 +2,10 @@
 
 from contextlib import closing
 from dataclasses import dataclass
+from functools import partial
 import sqlite3
 
-from .episode import Action, Observation, Result, Snapshot, Step, Tool, record_episode
+from .episode import Action, ActionSource, Observation, Result, Snapshot, Step, Tool, evaluate_episode
 
 
 SCENARIO_ID = "triage-vpn-outage"
@@ -112,20 +113,14 @@ def grade(scenario: Scenario, final_state: Snapshot, steps: tuple[Step, ...]) ->
 
 
 def run_episode(
-    actions: tuple[Action, ...], terminal_response: str, *, scenario: Scenario = Scenario()
+    actions: ActionSource, terminal_response: str = "", *, scenario: Scenario = Scenario()
 ) -> dict:
     with closing(sqlite3.connect(":memory:")) as db:
         db.row_factory = sqlite3.Row
         seed_database(db, scenario)
-        initial_state, steps, final_state = record_episode(db, actions, read_ticket_state, execute)
-
-    return {
-        "schema_version": "1.0",
-        "scenario_id": scenario.scenario_id,
-        "public_task": f"Triage ticket {scenario.ticket_id} according to the incident policy.",
-        "initial_state": initial_state,
-        "steps": [step.to_record() for step in steps],
-        "terminal_response": terminal_response,
-        "final_state": final_state,
-        "grade": grade(scenario, final_state, steps),
-    }
+        return evaluate_episode(
+            db, actions, read_ticket_state, execute, partial(grade, scenario),
+            scenario_id=scenario.scenario_id,
+            public_task=f"Triage ticket {scenario.ticket_id} according to the incident policy.",
+            terminal_response=terminal_response,
+        )

@@ -57,6 +57,7 @@ class Observation:
 
 Value: TypeAlias = str | int | None
 Snapshot: TypeAlias = dict[str, Value]
+ActionSource: TypeAlias = tuple[Action, ...] | Callable[[str, Callable[[Action], Observation]], str | None]
 
 
 @dataclass(frozen=True)
@@ -73,6 +74,23 @@ class Step:
         return record
 
 
+def record_action(
+    db: sqlite3.Connection,
+    action: Action,
+    current_state: Snapshot,
+    read_state: Callable[[sqlite3.Connection], Snapshot],
+    execute: Callable[[sqlite3.Connection, Action], Observation],
+) -> tuple[Step, Snapshot]:
+    observation = execute(db, action)
+    next_state = read_state(db)
+    changes = {
+        field: {"before": current_state[field], "after": value}
+        for field, value in next_state.items()
+        if current_state[field] != value
+    }
+    return Step(action, observation, changes), next_state
+
+
 def record_episode(
     db: sqlite3.Connection,
     actions: tuple[Action, ...],
@@ -82,22 +100,15 @@ def record_episode(
     initial_state = current_state = read_state(db)
     steps = []
     for action in actions:
-        observation = execute(db, action)
-        next_state = read_state(db)
-        changes = {
-            field: {"before": current_state[field], "after": value}
-            for field, value in next_state.items()
-            if current_state[field] != value
-        }
-        steps.append(Step(action, observation, changes))
-        current_state = next_state
+        step, current_state = record_action(db, action, current_state, read_state, execute)
+        steps.append(step)
 
     return initial_state, tuple(steps), current_state
 
 
 def evaluate_episode(
     db: sqlite3.Connection,
-    actions: tuple[Action, ...],
+    actions: ActionSource,
     read_state: Callable[[sqlite3.Connection], Snapshot],
     execute: Callable[[sqlite3.Connection, Action], Observation],
     grade: Callable[[Snapshot, tuple[Step, ...]], dict[str, bool]],
@@ -106,7 +117,20 @@ def evaluate_episode(
     public_task: str,
     terminal_response: str,
 ) -> dict:
-    initial_state, steps, final_state = record_episode(db, actions, read_state, execute)
+    if callable(actions):
+        initial_state = final_state = read_state(db)
+        recorded_steps = []
+
+        def take_action(action: Action) -> Observation:
+            nonlocal final_state
+            step, final_state = record_action(db, action, final_state, read_state, execute)
+            recorded_steps.append(step)
+            return step.observation
+
+        terminal_response = actions(public_task, take_action)
+        steps = tuple(recorded_steps)
+    else:
+        initial_state, steps, final_state = record_episode(db, actions, read_state, execute)
     return {
         "schema_version": "1.0",
         "scenario_id": scenario_id,
