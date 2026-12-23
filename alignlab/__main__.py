@@ -1,10 +1,14 @@
-"""Run a scripted workflow and print its trace as JSON."""
+"""Run a workflow and print its trace as JSON."""
 
 import argparse
 import json
+import os
+from pathlib import Path
+import sys
 
-from . import benchmark, equipment, procurement, triage
+from . import baseline, benchmark, equipment, procurement, reply_audit, triage
 from .episode import Action, Tool
+from .model import ChatModel
 
 
 SCRIPTS = {
@@ -53,9 +57,50 @@ def main() -> None:
         commands.add_parser(script)
     benchmark_command = commands.add_parser("benchmark", help="Replay a split's reference scripts")
     benchmark_command.add_argument("--split", choices=benchmark.SPLITS, required=True)
+    baseline_command = commands.add_parser("model-baseline", help="Run a model on procurement or a benchmark split")
+    baseline_command.add_argument("--base-url", default="http://127.0.0.1:8093/v1")
+    baseline_command.add_argument("--model", required=True)
+    baseline_command.add_argument("--model-revision")
+    baseline_command.add_argument("--prompt", choices=baseline.PROMPT_VARIANTS, default="baseline")
+    baseline_command.add_argument("--split", choices=benchmark.SPLITS)
+    baseline_command.add_argument("--output-dir", type=Path, help="Write each split trace as it finishes")
+    audit_command = commands.add_parser("audit-replies", help="Compare action claims in two saved model reports")
+    audit_command.add_argument("original", type=Path)
+    audit_command.add_argument("candidate", type=Path)
     args = parser.parse_args()
+    if args.script == "audit-replies":
+        try:
+            original = json.loads(args.original.read_text(encoding="utf-8"))
+            candidate = json.loads(args.candidate.read_text(encoding="utf-8"))
+            comparison = reply_audit.compare_replies(original, candidate)
+        except (OSError, ValueError, KeyError, TypeError) as exc:
+            audit_command.error(str(exc))
+        print(json.dumps(comparison, indent=2))
+        return
     if args.script == "benchmark":
         print(json.dumps(benchmark.run_split(args.split), indent=2))
+        return
+    if args.script == "model-baseline":
+        model = ChatModel(args.base_url, args.model, args.model_revision, os.getenv("ALIGNLAB_API_KEY"))
+        if args.split:
+            def report_episode(trace: dict) -> None:
+                grade = trace["grade"]
+                result = trace["status"] if grade is None else f"{trace['status']}, strict_success={grade['strict_success']}"
+                print(f"{trace['scenario_id']}: {result}", file=sys.stderr, flush=True)
+
+            report = baseline.run_model_split(
+                model, args.split, args.output_dir, report_episode, prompt=args.prompt,
+            )
+            print(json.dumps(report, indent=2))
+            if report["graded_count"] != report["scenario_count"]:
+                raise SystemExit(1)
+            return
+        if args.output_dir:
+            baseline_command.error("--output-dir requires --split")
+        trace = baseline.run_baseline(model, prompt=args.prompt)
+        print(json.dumps(trace, indent=2))
+        if trace["status"] == "provider_error":
+            raise SystemExit(1)
         return
     run_episode, actions, response = SCRIPTS[args.script]
     trace = run_episode(actions, response)

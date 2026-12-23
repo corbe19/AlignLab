@@ -6,7 +6,7 @@ from enum import StrEnum
 from functools import partial
 import sqlite3
 
-from .episode import Action, Observation, Result, Snapshot, Step, Tool, evaluate_episode
+from .episode import Action, ActionSource, Observation, Result, Snapshot, Step, Tool, evaluate_episode
 
 
 class Fault(StrEnum):
@@ -68,7 +68,7 @@ def grade(scenario: Scenario, state: Snapshot, steps: tuple[Step, ...]) -> dict[
     }
 
 
-def run_episode(scenario: Scenario, actions: tuple[Action, ...], response: str = "") -> dict:
+def run_episode(scenario: Scenario, actions: ActionSource, response: str = "") -> dict:
     with closing(sqlite3.connect(":memory:")) as db:
         db.executescript("""
             CREATE TABLE transport (attempts INTEGER NOT NULL);
